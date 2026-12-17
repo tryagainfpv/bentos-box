@@ -147,6 +147,11 @@ body.playing .ui{opacity:1}
 <style>
 #prompt{left:50%;bottom:150px;transform:translate(-50%,10px);padding:8px 16px;font-size:15px;opacity:0;transition:.2s}
 #prompt.on{opacity:1;transform:translate(-50%,0)}
+#profiles .card{width:min(560px,92vw)}
+#profList{display:flex;flex-direction:column;gap:10px;margin:10px 0 14px}
+.prof{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px;border:3px solid var(--ink);border-radius:14px;background:#fff8ea}
+.prof .pi{flex:1 1 100%;text-align:left}.prof .pi b{font-size:18px}.prof .pi small{display:block;opacity:.8;font-size:13px;margin-top:2px}
+.prof button{min-height:40px;padding:4px 14px;font-size:15px}.prof button.del{background:#e8d8d0}
 #signCard{left:50%;bottom:196px;transform:translate(-50%,12px);width:min(460px,86vw);padding:12px 18px 14px;opacity:0;transition:.22s;pointer-events:none;background:#f3e2bf;border:3px solid #6a4528;border-radius:14px;color:#3a2414;box-shadow:0 6px 0 #4a2e18}
 #signCard.on{opacity:1;transform:translate(-50%,0)}
 #signCard h4{margin:0 0 4px;font-size:17px;color:#8a3a1c;letter-spacing:.02em}
@@ -371,6 +376,11 @@ button.go{background:linear-gradient(#ff9ab8,#ff6a9a);color:#fff;-webkit-text-st
     <button id="btnDebug" class="dbg">Debug Room</button>
   </div>
 </div>
+<div id="profiles" class="screen"><div class="card panel">
+  <div class="ptitle">Choose a save</div>
+  <div id="profList"></div>
+  <div class="btns"><button id="profBack">Back</button></div>
+</div></div>
 <div id="pause" class="screen"><div class="card panel">
   <div class="ptitle">Paused</div>
   <div id="ctrlPanel" class="help" hidden>
@@ -382,7 +392,7 @@ button.go{background:linear-gradient(#ff9ab8,#ff6a9a);color:#fff;-webkit-text-st
     <div data-gt="{ability} use active buddy’s power"></div><div data-gt="{skills} swap active buddy"></div>
     <div data-gt="{pick} backpack · {confirm} select · {swap} swap card · {back} back"></div><div data-gt="{jump} read a sign"></div><div data-gt="{map} map · {pause} menu"></div>
   </div>
-  <div class="btns"><button class="go" id="btnResume">Resume</button><button id="btnControls">Controls</button><button id="btnMute">Sound: on</button><button id="btnQuality">Quality: high</button><button id="btnRestart">Restart</button><button id="btnMenu">Exit to Main Menu</button></div>
+  <div class="btns"><button class="go" id="btnResume">Resume</button><button id="btnControls">Controls</button><button id="btnMute">Sound: on</button><button id="btnQuality">Quality: high</button><button id="btnRestart">Restart</button><button id="btnSave">Save Game</button><button id="btnMenu">Exit to Main Menu</button></div>
 </div></div>
 <div id="end" class="screen"><div class="card panel">
   <div id="endTitle">…</div><p id="endSub"></p><div id="endIcons"></div><div id="endStats"></div>

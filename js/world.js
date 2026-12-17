@@ -719,7 +719,31 @@
         [-1, 1].forEach((sd) => { const p = at(4.2, sd * 3); this.lanternB(p.x, p.z, true); });
         const sp = at(6, -3.2); this.sign(sp.x, sp.z, -cv.rot + Math.PI / 2, cv.name, cv.def.hint);
         cv.mouth = new T.Vector3(mp.x, hy, mp.z); cv.out = at(4.5, 0); cv.inside = { x: cv.cx - 33, z: CAVE_Z };
+        this.buildCaveSeal(cv, mg, at, hy);
       }
+    }
+    // [quest] caves stay shut behind a shadow curtain with a lantern per needed power until Bento owns them all
+    buildCaveSeal(cv, mg, at, hy) {
+      const needs = (B.CAVE_NEEDS && B.CAVE_NEEDS[cv.i]) || []; const S = (cv.seal = { needs, open: false, lanterns: [], cl: [], mats: [], burnT: -1, seenT: -99 });
+      const cur = (S.curtain = new T.Group()); mg.add(cur); const tex = this.veilTex();
+      for (let k = 0; k < 3; k++) { const m = new T.MeshBasicMaterial({ map: tex, color: k ? 0x8a4ad0 : 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide, blending: k ? T.AdditiveBlending : T.NormalBlending });
+        const pl = new T.Mesh(new T.CircleGeometry(2.05, 14, 0, Math.PI), m); pl.position.z = 0.25 + k * 0.12; cur.add(pl); S.mats.push(m); }
+      needs.forEach((k, i) => { const lx = needs.length > 1 ? -0.7 + (i / (needs.length - 1)) * 1.4 : 0, lg = new T.Group(); lg.position.set(lx, 3.05, 0.6); mg.add(lg);
+        const sp = new T.Sprite(new T.SpriteMaterial({ map: this.lanternTex(k, 'dark'), transparent: true, depthWrite: false })); sp.scale.setScalar(0.7); lg.add(sp);
+        const gl = B.glow((B.POWER && B.POWER[k]) ? new T.Color(B.POWER[k].col).getHex() : 0xffd080, 1.4, 0); lg.add(gl); S.lanterns.push({ k, g: lg, sp, gl, lit: false }); });
+      for (let k = -1; k <= 1; k++) { const p = at(2.6, k * 1.1); S.cl.push(this.addCircle(p.x, p.z, 0.6)); }
+      const shaft = (S.shaft = new T.Sprite(new T.SpriteMaterial({ map: this.shaftTex(), color: 0xffd070, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false, fog: false })));
+      shaft.scale.set(2.6, 26, 1); shaft.position.set(cv.mouth ? cv.mouth.x : mg.position.x, hy + 13, mg.position.z); shaft.visible = false; this.root.add(shaft);
+    }
+    // owned: Set of powers → light lanterns; open the cave (burn the curtain) once every lantern is lit
+    refreshCaveSeal(cv, owned, met, burn) {
+      const S = cv.seal; if (!S) return false; S.lanterns.forEach((l) => this.paintLantern(l, owned, met));
+      if (S.open || !S.needs.every((k) => owned.has(k))) return false;
+      S.open = true; S.cl.forEach((c) => (c.off = true)); S.shaft.visible = !(cv.hidden && cv.hidden.found);
+      if (!burn) { S.curtain.visible = false; return true; }
+      S.burnT = 0; const p = cv.mouth.clone().setY(cv.mouth.y + 1.2); B.fx.smoke(p, 24, 0x3a1a5a, 1.4, 5, 0.7); B.fx.burst(p, 0xc8a0ff, 24, 5, 0.4, 0.8);
+      this.timed.push((dt) => { S.burnT += dt; const k = Math.min(1, S.burnT / 1.2); S.mats.forEach((m, i) => (m.opacity = (i ? 0.35 : 0.85) * (1 - k))); if (k >= 1) { S.curtain.visible = false; return true; } return false; });
+      return true;
     }
     buildCaveInteriors() {
       const r = this.rng;

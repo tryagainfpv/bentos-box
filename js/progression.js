@@ -56,6 +56,8 @@
   //   cave 3 Fermenting Cave(Misty Marsh)                 gate: Vine Grapple + Sleepy guardian — after grove 14
   //   cave 4 Crystal Depths (Bamboo Vale)                 relics only: Double Jump + Bomb
   // A buddy id that is not in B.BENTO yet is skipped (logged).
+  // every cave is locked until Bento owns all of these (cave index = order in world.js CAVES)
+  B.CAVE_NEEDS = [['Fire', 'Ice'], ['Double Jump', 'Wind'], ['Light', 'Bomb'], ['Vine Grapple', 'Sleepy Powder'], ['Double Jump', 'Bomb']];
   B.HIDDEN_BUDDIES = [
     { id: 'edamame', cave: 0, power: 'Shrink', needs: ['Fire', 'Ice'], region: 'forest' },
     { id: 'maki', cave: 1, power: 'Speed', needs: ['Double Jump', 'Wind'], region: 'highlands' },

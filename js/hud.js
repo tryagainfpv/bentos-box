@@ -141,7 +141,15 @@
         if (this.big && G.rumours) for (const rid of G.rumours) { const R = (B.REGIONS || []).find((q) => q.id === rid); if (!R) continue; const [px, py] = P({ x: R.c[0], z: R.c[1] });
           x.save(); x.globalAlpha = 0.45 + Math.sin(now * 2) * 0.15; x.strokeStyle = '#c8b8ff'; x.lineWidth = 2; x.beginPath(); for (let a = 0; a < 12; a += 0.2) { const rr = 3 + a * 2.2 * ms; (a ? x.lineTo : x.moveTo).call(x, px + Math.cos(a + now) * rr, py + Math.sin(a + now) * rr); } x.stroke(); x.fillStyle = '#e8e0ff'; x.font = font(16); x.fillText('?', px, py); x.restore(); }
         if (this.big && !w.arena) { x.font = `600 ${Math.round(6 * ms + 5)}px Fredoka, sans-serif`; x.fillStyle = 'rgba(255,240,210,.85)'; x.textAlign = 'left'; x.fillText('Lit lanterns open a grove', 8, W - 10); x.textAlign = 'center'; }
-        if (this.big && !w.arena) { const nx = w.landmarks.find((l) => l.state !== 'recruited'); if (nx) { const [px, py] = P(nx); x.strokeStyle = 'rgba(255,224,128,.9)'; x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, 14 * ms, 0, 7); x.stroke(); x.setLineDash([]); } }
+        // [quest] gold "!" on the next puzzle (edge arrow on the minimap when it's off-screen), silver "!" on open caves
+        if (!w.arena) { const drawQ = (q, main) => { let [qx, qy] = P(q), off = qx < 8 || qy < 8 || qx > W - 8 || qy > W - 8; const pul = 1 + Math.sin(now * 5) * 0.15;
+            if (off) { const cx = W / 2, cy = W / 2, ang = Math.atan2(qy - cy, qx - cx), R = W / 2 - 10 * ms; qx = cx + Math.cos(ang) * R; qy = cy + Math.sin(ang) * R;
+              x.save(); x.translate(qx, qy); x.rotate(ang); x.fillStyle = main ? '#ffd040' : '#dfe6ff'; x.strokeStyle = '#2a1a08'; x.lineWidth = 2; x.beginPath(); x.moveTo(8 * ms, 0); x.lineTo(-5 * ms, -6 * ms); x.lineTo(-5 * ms, 6 * ms); x.closePath(); x.fill(); x.stroke(); x.restore(); return; }
+            const s0 = (main ? 9 : 7) * ms * pul; x.save(); x.translate(qx, qy - (main ? 14 : 11) * ms); x.fillStyle = main ? '#ffd040' : '#dfe6ff'; x.strokeStyle = '#2a1a08'; x.lineWidth = 2;
+            x.beginPath(); x.moveTo(0, -s0); x.lineTo(s0 * 0.8, 0); x.lineTo(0, s0); x.lineTo(-s0 * 0.8, 0); x.closePath(); x.fill(); x.stroke(); x.fillStyle = '#2a1a08'; x.font = font(main ? 10 : 8); x.fillText('!', 0, 1); x.restore();
+            if (main) { x.strokeStyle = 'rgba(255,208,64,.9)'; x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.arc(qx, qy, 12 * ms * pul, 0, 7); x.stroke(); x.setLineDash([]); } };
+          for (const cv of G.sideQuests ? G.sideQuests() : []) if (!G.quest || G.quest.ref !== cv) drawQ(cv, false);
+          if (G.quest) drawQ(G.quest, true); }
       } else { // inside a cave: the nest, chests and the way out
         const [ex, ey] = P(inCave.exit); x.fillStyle = '#dfe8ff'; x.beginPath(); x.arc(ex, ey, 4 * ms, 0, 7); x.fill();
         if (inCave.hidden && !inCave.hidden.found) { const [hx, hy] = P(inCave.hidden.pos); x.fillStyle = '#ffd060'; x.font = font(10); x.fillText('✦', hx, hy); }
@@ -192,7 +200,7 @@
           e.obj.textContent = L.name;
           e.sub.textContent = L.state === 'locked' && L.puzzleObj ? L.puzzleObj.hint(G) || 'A sealed grove…' : `${L.creature.def.name} is free!`;
         } else { const near = G.shades.filter((s) => s.alive && s.pos.distanceTo(p.pos) < 14).length; const reg = G.world.regionAt ? G.world.regionAt(p.pos.x, p.pos.z).name : 'The forest';
-          e.obj.textContent = near ? 'Shades nearby!' : reg; e.sub.textContent = near ? `Defeat them with your chopsticks (${near} nearby)` : `${L ? (L.discovered ? 'Next: ' + L.name : 'Next grove: follow the road') + '  ·  ' : ''}buddies ${got} / ${all}`; }
+          e.obj.textContent = near ? 'Shades nearby!' : reg; e.sub.textContent = near ? `Defeat them with your chopsticks (${near} nearby)` : `${G.quest ? '📍 ' + G.quest.name + ' · ' + Math.round(Math.hypot(G.quest.x - p.pos.x, G.quest.z - p.pos.z)) + 'm  ·  ' : ''}buddies ${got} / ${all}`; }
         }
       }
       // creature hp bar

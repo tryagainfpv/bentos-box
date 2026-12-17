@@ -62,7 +62,7 @@
       L.puzzleObj = new B.Puzzle(G, L); G.pz.push(L.puzzleObj);
     });
     if (!opts.arena) { G.pz.push(...G.world.buildCaveCourses(G)); G.signs.push(...G.world.signs); spawnWorldShades(B.rng(seed * 13 + 1)); }
-    G.extraPowers = []; G.sealSig = null; G.sealFirst = false; G.rumours = new Set(); G.loosenQ = []; G.onPowersChanged(true); // [world] lantern seals
+    G.extraPowers = []; G.sealSig = null; G.sealFirst = false; G.rumours = new Set(); G.loosenQ = []; G.quest = null; G.questKey = undefined; G.questAnnounce = null; G.questT = 0; G.onPowersChanged(true); // [world] lantern seals
     G.roamOn = false;
     hud.renderActive(G); hud.buildMap(G.world); hud.renderPack(G); hud.renderRelics && hud.renderRelics(G);
     G.roamT = 15;
@@ -99,11 +99,16 @@
       if (S.state === 'sealed' && S.needs.every((k) => owned.has(k))) { if (initial || !S.seen) { S.state = 'ready'; if (initial) w.setSealVisual(L, 'open'); } else { S.state = 'ready'; G.loosenQ.push(L); }
         S.lanterns.forEach((l) => w.paintLantern(l, owned, owned)); }
       if (L.puzzleObj) L.puzzleObj.sealed = S.state !== 'open'; }
+    const met = new Set(B.POWER_ORDER.filter((k) => !B.HIDDEN_POWERS.includes(k) || owned.has(k)));
+    for (const cv of w.caves || []) if (w.refreshCaveSeal(cv, owned, met, !initial) && !initial) { hud.banner('A cave rumbles open…', '…out in ' + ((w.regionAt(cv.x, cv.z) || {}).name || 'the wilds'), 3.2); cv.discovered = true; }
+    updateQuest();
   };
   function updateSeals(dt) {
     const w = G.world, p = G.player; if (w.arena || !G.player) return;
     if (sealSig() !== G.sealSig) G.onPowersChanged(false);
     const owned = B.ownedPowers(G), met = new Set(B.POWER_ORDER.filter((k) => !B.HIDDEN_POWERS.includes(k) || owned.has(k)));
+    G.questT = (G.questT || 0) - dt; if (G.questT <= 0) { G.questT = 0.5; updateQuest(); for (const cv of w.caves || []) if (cv.seal && cv.seal.shaft.visible && cv.hidden && cv.hidden.found) cv.seal.shaft.visible = false; }
+    if (!G.loosenQ.length) announceQuest();
     if (G.loosenQ.length && G.state === 'playing' && !G.cs && !G.sayB.on) { const Ls = G.loosenQ.splice(0), regs = [...new Set(Ls.map((L) => L.region))];
       hud.banner('A seal loosens…', '…out toward the ' + regs.slice(0, 2).join(' and the ') + (regs.length > 2 ? ' +' + (regs.length - 2) + ' more' : ''), 3.4); B.audio.play('wake');
       const nb = G.roster[G.roster.length - 1] || G.hand[G.hand.length - 1]; if (nb) G.chat.push([nb.def.name, B.SEAL_TEXT.loosens[Math.floor(Math.random() * 2)].replace('{region}', regs[0])]); }
@@ -145,17 +150,42 @@
   function caveCheck() {
     const p = G.player, w = G.world; if (w.arena || p.state === 'dead' || G.fadeT > 0) return;
     const inC = w.inCave(p.pos);
-    if (!inC) { for (const c of w.caves) if (c.mouth && Math.hypot(p.pos.x - c.mouth.x, p.pos.z - c.mouth.z) < 1.5) return caveWarp(c, true); }
+    if (!inC) { for (const c of w.caves) { if (!c.mouth) continue; const d = Math.hypot(p.pos.x - c.mouth.x, p.pos.z - c.mouth.z);
+        if (c.seal && !c.seal.open) { if (d < 6 && G.time - c.seal.seenT > 9) sealedCaveMoment(c); continue; } // [quest] locked until every lantern is lit
+        if (d < 1.5) return caveWarp(c, true); } }
     else if (Math.hypot(p.pos.x - inC.exit.x, p.pos.z - inC.exit.z) < 2) caveWarp(inC, false);
+  }
+  function sealedCaveMoment(c) {
+    const S = c.seal, owned = B.ownedPowers(G), dark = S.needs.filter((k) => !owned.has(k)).length; S.seenT = G.time; c.discovered = true;
+    hud.banner(c.name + ' · Sealed', dark === 1 ? '1 lantern stays dark' : dark + ' lanterns stay dark', 2.8); B.audio.play('wake');
+    const who = G.roster[G.active] || G.roster[0]; if (who) G.chat.push([who.def.name, c.def.hint + ' …We should come back when every lantern can glow.']);
+  }
+  // ---------- [quest] the next puzzle: a buddy points the way and a marker goes on the map ----------
+  G.questOf = () => { const w = G.world; if (!w || w.arena) return null;
+    const g = w.landmarks.find((L) => L.state !== 'recruited' && L.seal && L.seal.state !== 'sealed'); if (g) return { kind: 'grove', ref: g, name: g.name, x: g.x, z: g.z };
+    const c = (w.caves || []).find((cv) => cv.seal && cv.seal.open && cv.hidden && !cv.hidden.found); if (c) return { kind: 'cave', ref: c, name: c.name, x: c.x, z: c.z };
+    return null; };
+  G.sideQuests = () => (G.world && !G.world.arena ? (G.world.caves || []).filter((cv) => cv.seal && cv.seal.open && ((cv.hidden && !cv.hidden.found) || !cv.visited)) : []);
+  function compass(dx, dz) { const a = Math.atan2(dx, -dz) * 180 / Math.PI, d = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']; return d[Math.round(((a + 360) % 360) / 45) % 8]; }
+  function updateQuest() {
+    const q = G.questOf(), key = q ? q.kind + q.name : ''; G.quest = q; if (key === G.questKey) return; G.questKey = key; if (!q) return;
+    G.questAnnounce = q; // said once the player is free to listen
+  }
+  function announceQuest() {
+    const q = G.questAnnounce; if (!q || G.state !== 'playing' || G.cs || G.sayB.on || G.caveIn) return; G.questAnnounce = null;
+    const p = G.player.pos, dir = compass(q.x - p.x, q.z - p.z), reg = (G.world.regionAt(q.x, q.z) || {}).name || 'the forest', who = G.roster[G.active] || G.roster[0];
+    const lines = q.kind === 'grove' ? [`Can you feel that? Something's calling from the ${dir}… somewhere in ${reg}. I marked it on your map!`, `Lanterns are glowing off to the ${dir}, out in ${reg}. I put a mark on your map.`, `I've got a funny feeling about ${reg}, to the ${dir}. It's on your map now!`]
+      : [`Tiny squeaks… from a cave to the ${dir}, in ${reg}. Its lanterns should light for us now — I marked it!`, `That cave in ${reg} to the ${dir}… I bet we can get in now. It's on your map!`];
+    G.chat.push([who ? who.def.name : 'Bento', lines[Math.floor(Math.random() * lines.length)]]); hud.toast('📍 Map marker: ' + q.name, 3);
   }
   function caveWarp(c, enter) {
     G.fadeT = 0.5; const p = G.player, w = G.world;
     setTimeout(() => { if (!G.world || G.world !== w) return; const to = enter ? c.inside : c.out, yaw = enter ? Math.PI / 2 : Math.atan2(c.out.x - c.mouth.x, c.out.z - c.mouth.z);
       p.pos.set(to.x, w.heightAt(to.x, to.z), to.z); p.vel.set(0, 0, 0); p.vy = 0; p.yaw = yaw; G.safePos.copy(p.pos); G.cam.yaw = yaw + Math.PI; G.cam.pos.set(p.pos.x - Math.sin(yaw) * 8, p.pos.y + 6, p.pos.z - Math.cos(yaw) * 8); G.cam.look.copy(p.pos);
-      if (enter) { c.discovered = true; hud.banner(c.name, c.def.dark ? 'It’s pitch dark in here…' : 'A cave winds into the hillside', 2.6); } }, 220);
+      if (enter) { c.discovered = true; c.visited = true; hud.banner(c.name, c.def.dark ? 'It’s pitch dark in here…' : 'A cave winds into the hillside', 2.6); } }, 220);
   }
   // [world] golden lids lying around the world
-  function lidCheck() { const p = G.player; for (const l of G.world.lids) if (!l.taken && Math.abs(l.pos.x - p.pos.x) < 1.3 && Math.abs(l.pos.z - p.pos.z) < 1.3 && Math.abs(l.pos.y - p.pos.y) < 2) { l.taken = true; l.g.visible = false; G.grantReward('lid', l.g.position.clone()); } }
+  function lidCheck() { const p = G.player; for (const l of G.world.lids) if (!l.taken && Math.abs(l.pos.x - p.pos.x) < 1.3 && Math.abs(l.pos.z - p.pos.z) < 1.3 && Math.abs(l.pos.y - p.pos.y) < 2) { l.taken = true; l.g.visible = false; G.grantReward('lid', l.g.position.clone()); G.saveSoon = true; } }
   // [world] travel stones: pick any attuned stone with left/right, A to go, B to stay
   G.openTravel = (from) => { const list = G.world.stones.filter((s) => s.attuned); if (list.length < 2) { hud.toast('This travel stone hums… find and touch another one to travel between them.', 3); return; }
     G.travel = { list, i: Math.max(0, list.indexOf(from)), from }; G.inputOK = false; hud.setBigMap(true); travelShow(); B.audio.play('click'); };
@@ -497,7 +527,7 @@
     const c = L.creature, p = G.player, from = c.g.position.clone(); L.state = 'recruited'; let t = 0; B.audio.play('wave'); p.sq.v += 6;
     G.tweens.push((dt) => { t += dt; const k = Math.min(1, t / 1.1), to = p.pos.clone().setY(p.pos.y + 1.4); c.g.position.lerpVectors(from, to, B.smooth(k)); c.g.position.y += Math.sin(k * Math.PI) * 3; c.m.body.rotation.y += dt * 12;
       if (Math.random() < 0.6) B.fx.mote(c.g.position.clone().setY(c.g.position.y + 0.8), c.kind === 'heart' ? 0xff8aa8 : 0xffe080, 0.25, 0.8, 0.6);
-      if (k >= 1) { c.remove(); G.grantReward(c.kind, to); B.fx.ring(p.pos, 0xffe080, 4, 0.5); B.fx.text(to.clone().setY(to.y + 1.4), c.kind === 'heart' ? '+20 max HP!' : 'Golden Lid!', 'big parry'); p.sq.v -= 6; addUmami(2); if (L.puzzleObj) G.chat.push(...L.puzzleObj.outro()); return true; } return false; });
+      if (k >= 1) { c.remove(); G.grantReward(c.kind, to); G.saveSoon = true; B.fx.ring(p.pos, 0xffe080, 4, 0.5); B.fx.text(to.clone().setY(to.y + 1.4), c.kind === 'heart' ? '+20 max HP!' : 'Golden Lid!', 'big parry'); p.sq.v -= 6; addUmami(2); if (L.puzzleObj) G.chat.push(...L.puzzleObj.outro()); return true; } return false; });
   }
   G.startRecruitCS = (c) => startRecruitCS(c);
   function showBuddyCard(def) {
@@ -647,7 +677,7 @@
   function rescued() { return G.roster.length + G.hand.length; }
   function recruit(def, L) {
     const p = G.player;
-    if (L) L.state = 'recruited';
+    if (L) L.state = 'recruited'; G.saveSoon = true;
     if (G.debugArena && [...G.roster, ...G.hand].some((r) => r.def.id === def.id)) { hud.banner('Gauntlet cleared!', 'Every obstacle beaten — nice work, Bento!', 4, true); }
     else if (G.roster.length < BOX) {
       p.addToPack(def); G.roster.push({ def, cd: 0 }); recomputeMods();
@@ -772,6 +802,7 @@
 
   // ---------- debug room: a Shade yard, then the Gauntlet (every obstacle, with signs); every buddy in the box & hand ----------
   function startDebug() {
+    G.profile = null;
     B.audio.unlock(); B.audio.play('click');
     loading(() => {
       newRun((Math.random() * 99999) | 0, { arena: true });
@@ -805,7 +836,7 @@
   // ---------- screens ----------
   function show(id, on) { $(id).classList.toggle('on', on); }
   function setState(s) {
-    G.state = s; if (s !== 'playing') { G.sayB.hide(); if (G.signOpen) { G.signOpen = null; $('signCard').classList.remove('on'); } } G.skipT0 = 0; G.skipArm = false; ['btnSkip', 'csSkip'].forEach((id) => { const el = $(id); el.style.setProperty('--p', '0%'); el.classList.remove('holding'); }); show('title', s === 'title'); show('pause', s === 'paused'); show('end', s === 'over' || s === 'won'); if (s !== 'cutscene') $('csSkip').classList.remove('on'); $('inv').classList.toggle('on', s === 'pick'); document.body.classList.toggle('playing', s === 'playing'); document.body.classList.toggle('cs', s === 'cutscene'); document.body.classList.toggle('invmode', s === 'pick');
+    G.state = s; if (s !== 'playing') { G.sayB.hide(); if (G.signOpen) { G.signOpen = null; $('signCard').classList.remove('on'); } } G.skipT0 = 0; G.skipArm = false; ['btnSkip', 'csSkip'].forEach((id) => { const el = $(id); el.style.setProperty('--p', '0%'); el.classList.remove('holding'); }); show('title', s === 'title'); show('profiles', s === 'profiles'); show('pause', s === 'paused'); show('end', s === 'over' || s === 'won'); if (s !== 'cutscene') $('csSkip').classList.remove('on'); $('inv').classList.toggle('on', s === 'pick'); document.body.classList.toggle('playing', s === 'playing'); document.body.classList.toggle('cs', s === 'cutscene'); document.body.classList.toggle('invmode', s === 'pick');
     G.inputOK = s === 'playing'; if (s === 'playing') G.noDashT = 0.3; // B that closed a menu must not also dash
   }
   function endRun(win) {
@@ -824,12 +855,68 @@
     setState('playing'); hud.banner('The Whispering Woods', 'Your buddies are sealed in groves all over the land. The nearest is just up the road…', 3.4);
     setTimeout(() => G.state === 'playing' && G.sayB.say('So dark… Hang on, everyone — I’ll find you!', 3.2), 1200);
   }
-  $('btnStart').onclick = startIntro;
+  // ---------- [save] three save profiles in browser storage ----------
+  const SAVE_KEY = (n) => 'bentosbox.save.v1.' + n;
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+  function snapshot() {
+    const w = G.world, p = G.player, cv = G.caveIn, at = cv ? { x: cv.out.x, z: cv.out.z } : { x: p.pos.x, z: p.pos.z };
+    return { v: 1, t: Date.now(),
+      roster: G.roster.map((r) => r.def.id), hand: G.hand.map((r) => r.def.id), active: G.active, relics: G.relics, umami: G.umami,
+      groves: w.landmarks.map((L) => ({ s: L.state === 'recruited' ? 1 : 0, d: L.discovered ? 1 : 0, i: L.introDone ? 1 : 0, seen: L.seal && L.seal.seen ? 1 : 0 })),
+      hidden: w.hidden.map((h) => (h.found ? 1 : 0)), lids: w.lids.map((l) => (l.taken ? 1 : 0)),
+      caves: w.caves.map((c) => (c.discovered ? 1 : 0) + (c.visited ? 2 : 0)), stones: w.stones.map((s) => (s.attuned ? 1 : 0)), views: (w.viewpoints || []).map((v) => (v.used ? 1 : 0)),
+      flags: { metFirst: !!G.metFirst, sealFirst: !!G.sealFirst, rumours: [...(G.rumours || [])] }, pos: [at.x, at.z, p.yaw] };
+  }
+  function saveGame(quiet) {
+    if (!G.profile || G.debugArena || !G.world || G.world.arena || G.state === 'title') return false;
+    const ok = store.set(SAVE_KEY(G.profile), snapshot()); if (!quiet) hud.toast(ok ? '💾 Saved to Profile ' + G.profile : 'Couldn’t save — this browser is blocking storage', 2.2); return ok;
+  }
+  function applySave(S) {
+    const w = G.world, p = G.player, byId = (id) => B.bentoById(id);
+    S.roster.forEach((id) => { const def = byId(id); if (def) { p.addToPack(def); G.roster.push({ def, cd: 0 }); } });
+    S.hand.forEach((id) => { const def = byId(id); if (def) G.hand.push({ def }); });
+    G.active = Math.min(S.active || 0, Math.max(0, G.roster.length - 1)); G.relics = Object.assign({ hearts: 0, lids: 0 }, S.relics); G.umami = S.umami || 0;
+    Object.assign(G, { metFirst: S.flags.metFirst, sealFirst: S.flags.sealFirst }); G.rumours = new Set(S.flags.rumours || []);
+    w.landmarks.forEach((L, i) => { const g = S.groves[i]; if (!g) return; L.discovered = !!g.d; L.introDone = !!g.i; if (L.seal) L.seal.seen = !!g.seen;
+      if (g.s) { L.state = 'recruited'; L.introDone = true; const P = L.puzzleObj; if (P) { P.solved = true; P.openT = 5; } if (L.creature) { L.creature.remove(); L.creature.state = 'gone'; } if (L.seal) { w.setSealVisual(L, 'open'); L.seal.shaft.visible = false; } } });
+    w.hidden.forEach((h, i) => { if (S.hidden[i]) { h.found = true; if (h.cage) h.cage.visible = false; if (h.creature) h.creature.remove(); } });
+    w.lids.forEach((l, i) => { if (S.lids[i]) { l.taken = true; l.g.visible = false; } });
+    w.caves.forEach((c, i) => { const f = S.caves[i] || 0; c.discovered = !!(f & 1); c.visited = !!(f & 2); });
+    w.stones.forEach((s, i) => { if (S.stones[i]) s.attuned = true; }); (w.viewpoints || []).forEach((v, i) => { if (S.views[i]) v.used = true; });
+    recomputeMods(); p.hp = p.maxHp; G.onPowersChanged(true); G.questKey = undefined;
+    const [x, z, yaw] = S.pos; p.pos.set(x, w.heightAt(x, z), z); p.yaw = yaw; p.vel.set(0, 0, 0); G.safePos.copy(p.pos);
+    hud.renderActive(G); hud.renderPack(G); hud.renderRelics && hud.renderRelics(G);
+  }
+  function summary(S) {
+    if (!S) return null; const got = S.roster.length + S.hand.length, groves = S.groves.filter((g) => g.s).length, d = new Date(S.t);
+    return `${got} / 20 buddies · ${groves} / ${S.groves.length} groves · ♥ ${S.relics.hearts || 0} · ◉ ${S.relics.lids || 0}<br>last played ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  }
+  function openProfiles() {
+    B.audio.unlock(); B.audio.play('click'); const list = $('profList'); list.innerHTML = '';
+    for (let n = 1; n <= 3; n++) { const S = store.get(SAVE_KEY(n)), row = document.createElement('div'); row.className = 'prof';
+      row.innerHTML = `<div class="pi"><b>Profile ${n}</b><small>${S ? summary(S) : 'Empty — start a new adventure'}</small></div>`;
+      const go = document.createElement('button'); go.className = 'go'; go.textContent = S ? 'Continue' : 'New Game'; go.onclick = () => (S ? continueProfile(n, S) : newProfile(n)); row.appendChild(go);
+      if (S) { const nw = document.createElement('button'); nw.textContent = 'Restart'; nw.onclick = () => { if (nw.dataset.sure) { store.del(SAVE_KEY(n)); newProfile(n); } else { nw.dataset.sure = 1; nw.textContent = 'Erase & restart?'; } }; row.appendChild(nw);
+        const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Delete'; del.onclick = () => { if (del.dataset.sure) { store.del(SAVE_KEY(n)); openProfiles(); } else { del.dataset.sure = 1; del.textContent = 'Really delete?'; } }; row.appendChild(del); }
+      list.appendChild(row); }
+    setState('profiles');
+  }
+  function newProfile(n) { G.profile = n; startIntro(); }
+  function continueProfile(n, S) {
+    G.profile = n; B.audio.play('click');
+    loading(() => { newRun(FOREST_SEED); try { applySave(S); } catch (e) { console.error('[save] could not restore', e); }
+      const p = G.player; G.cam.zoom = 0.42; G.cam.yaw = p.yaw + Math.PI; G.cam.pos.set(p.pos.x - Math.sin(p.yaw) * 12, p.pos.y + 9, p.pos.z - Math.cos(p.yaw) * 12); G.cam.look.copy(p.pos);
+      setState('playing'); hud.banner('Welcome back!', 'Profile ' + n + ' · ' + (G.world.regionAt(p.pos.x, p.pos.z) || {}).name, 2.6); });
+  }
+  G.saveGame = saveGame; G.autoSaveT = 0;
+  window.addEventListener('beforeunload', () => saveGame(true)); document.addEventListener('visibilitychange', () => document.hidden && saveGame(true));
+  $('btnStart').onclick = openProfiles; $('profBack').onclick = () => { B.audio.play('click'); setState('title'); };
+  $('btnSave').onclick = () => saveGame(false);
   $('btnDebug').onclick = startDebug;
   $('btnSkip').onclick = () => B.intro.skip();
     $('btnResume').onclick = () => setState('playing');
   $('btnControls').onclick = () => { const c = $('ctrlPanel'); c.hidden = !c.hidden; $('btnControls').textContent = c.hidden ? 'Controls' : 'Hide controls'; B.applyGlyphs(); };
-  $('btnMenu').onclick = () => { B.audio.play('click'); loading(() => { G.cs = null; G.stealCam = null; $('csBars').classList.remove('on'); hud.setBigMap && hud.big && hud.setBigMap(false); newRun(FOREST_SEED); setState('title'); B.applyGlyphs(); }); };
+  $('btnMenu').onclick = () => { saveGame(true); B.audio.play('click'); loading(() => { G.cs = null; G.stealCam = null; $('csBars').classList.remove('on'); hud.setBigMap && hud.big && hud.setBigMap(false); newRun(FOREST_SEED); setState('title'); B.applyGlyphs(); }); };
   $('btnRestart').onclick = () => loading(() => { newRun(FOREST_SEED); startIntro(); });
   $('btnAgain').onclick = () => loading(() => { newRun(FOREST_SEED); beginForest(); });
   $('btnMute').onclick = () => { B.audio.setMuted(!B.audio.muted); $('btnMute').textContent = B.audio.muted ? 'Sound: off' : 'Sound: on'; };
@@ -936,6 +1023,7 @@
     }
     MENU.el.classList.toggle('pfocus', B.input.mode === 'pad' || MENU.kb);
     if (I.padHit(0) || I.hit('Enter')) { const el = MENU.el; el.classList.remove('pfocus'); MENU.el = null; el.click(); I.pressed.delete('Space'); I.pressed.delete('Enter'); return; }
+    if (I.padHit(1) && G.state === 'profiles') { setState('title'); return; }
     if (I.padHit(1) && G.state === 'paused') { const c = $('ctrlPanel'); if (c && !c.hidden) $('btnControls').click(); else setState('playing'); }
   }
   function setFocus(b) { if (MENU.el) MENU.el.classList.remove('pfocus'); MENU.el = b; if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); }
@@ -953,7 +1041,7 @@
       if (I.hit('Escape')) B.intro.skip(); else { if (I.hit('Enter') || I.hit('Space') || I.hit('KeyE')) B.intro.bubble.next(); holdSkip(rdt, true, () => B.intro.skip()); if (G.state === 'intro') B.intro.update(rdt); }
       if (G.state === 'intro' && B.intro.scene) { renderer.render(B.intro.scene, B.intro.cam); I.endFrame(); return; }
     }
-    if (G.state === 'title' || G.state === 'paused' || G.state === 'over' || G.state === 'won') menuNav(I, rdt); else if (MENU.el) { MENU.el.classList.remove('pfocus'); MENU.el = null; }
+    if (G.state === 'title' || G.state === 'profiles' || G.state === 'paused' || G.state === 'over' || G.state === 'won') menuNav(I, rdt); else if (MENU.el) { MENU.el.classList.remove('pfocus'); MENU.el = null; }
     step(rdt);
     renderer.render(scene, camera);
     B.input.endFrame();
@@ -993,6 +1081,7 @@
       interactions(dt); updateGuest();
       G.player.update(dt, G); if (G.state === 'playing') { hazardCheck(); updateChat(); caveCheck(); lidCheck(); } updateSeals(dt);
       updatePowers(dt); // [powers]
+      if (G.profile && G.state === 'playing' && !G.cs) { G.autoSaveT += dt; if (G.autoSaveT > 20 || G.saveSoon) { G.autoSaveT = 0; G.saveSoon = false; saveGame(true); } }
       G.roster.forEach((r) => (r.cd = Math.max(0, r.cd - dt))); if (G.guestR) G.guestR.cd = Math.max(0, G.guestR.cd - dt);
       G.noDashT = (G.noDashT || 0) - dt; updateDrops(dt);
       G.speedT = Math.max(0, G.speedT - dt); G.shrinkT = Math.max(0, G.shrinkT - dt); G.speedMul = (G.speedT > 0 ? 1.65 : 1) * (G.shrinkT > 0 ? 1.15 : 1);
