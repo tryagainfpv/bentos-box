@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bento&#39;s Box (PUZZLE)</title>
+<meta name="claude:search" content="Bento's Box is a playable 3D action-defense browser game in a cel-shaded low-poly style. You play Bento, a chubby cat in a pink kimono who dual-wields chopsticks, explores a procedurally generated night forest of camps, villages, caves and forts, fights smoky Shades along a winding trail and solves puzzle groves where cute bento buddies are sealed in cages. Each buddy has one superpower (Fire, Ice, Wind, Double Jump, Speed, Water, Earth, Sleepy Powder and more); swap buddies from her bento box backpack to use the right power for each puzzle. Think a cozy puzzle-adventure hack-and-slash.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Mochiy+Pop+One&display=swap" rel="stylesheet">
+<style>
+/* VOICE: cozy, warm, playful — a storybook lantern in a dark wood
+   IDEA: the HUD is a lacquered bento lid + paper tags laid over the night forest
+   PICTURE: the live 3D game fills the screen; UI hugs the edges
+   COLOUR/TYPE: cream paper #fbefd8, ink #2a1a1c, sakura #ff7aa8, umami amber #ffb43a; Mochiy Pop One title, Fredoka UI
+   LAYOUT: stats top-left, objective top-center, map top-right, bento skills bottom-left, controls bottom-right */
+:root{color-scheme:dark;--paper:#fbefd8;--paper2:#f2dfbd;--ink:#2a1a1c;--pink:#ff7aa8;--amber:#ffb43a;--hp:#e8484a;--green:#6ad06a;--night:#0d151a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--night);font:600 15px/1.35 Fredoka,system-ui,sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:default}
+.panel{background:var(--paper);border:3px solid var(--ink);border-radius:14px;box-shadow:0 4px 0 rgba(0,0,0,.45),inset 0 -3px 0 var(--paper2)}
+kbd{display:inline-block;min-width:1.7em;padding:1px 6px;border:2px solid var(--ink);border-bottom-width:4px;border-radius:7px;background:#fff;font:700 13px Fredoka,sans-serif;text-align:center;color:var(--ink)}
+.ui{position:fixed;pointer-events:none;opacity:0;transition:opacity .4s}
+body.playing .ui{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="Bento game view"></canvas>
+
+<!-- overlays -->
+<style>
+#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,transparent 55%,rgba(5,8,14,.6) 100%)}
+#flash,#hurt{position:fixed;inset:0;pointer-events:none;opacity:0}
+#flash{background:radial-gradient(circle,#fff8d0,#ffe07a 60%,transparent)}
+#hurt{background:radial-gradient(ellipse at center,transparent 45%,rgba(200,20,40,.75))}
+#fxText{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.ftxt{position:absolute;left:0;top:0;font:700 20px Fredoka,sans-serif;color:#fff;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill;white-space:nowrap;will-change:transform}
+.ftxt.weak{color:#ffcf6a}.ftxt.big{font-size:30px;color:#ffe06a}.ftxt.hurt{color:#ff6a6a}.ftxt.heal{color:#8affa0}
+.ftxt.parry{color:#bfe6ff;font-size:34px;letter-spacing:1px}.ftxt.z{color:#cfd8ff;font-size:18px;-webkit-text-stroke:3px #1a1a30}
+</style>
+<div id="vignette"></div><div id="flash"></div><div id="hurt"></div><div id="fxText"></div>
+
+<!-- top-left: Squish -->
+<style>
+#stats{left:16px;top:14px;display:flex;gap:10px;align-items:flex-start}
+#portrait{width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#ffe6ee,#f6b4c8);border:3px solid var(--ink);box-shadow:0 4px 0 rgba(0,0,0,.45)}
+#bars{padding:8px 12px 10px;width:236px}
+#bars .name{font:400 19px 'Mochiy Pop One',sans-serif;color:var(--ink);margin:-2px 0 4px}
+.bar{position:relative;height:16px;border:2.5px solid var(--ink);border-radius:9px;background:#4a2a2a;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#ff7a70,var(--hp) 55%,#b8282e);transition:width .15s}
+.bar span{position:absolute;inset:0;font:700 11px/12px Fredoka,sans-serif;color:#fff;text-align:center;-webkit-text-stroke:2.5px var(--ink);paint-order:stroke fill}
+.row{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px}
+.row b{width:46px;font-weight:700}
+#dashPips{display:flex;gap:4px}
+#dashPips i{width:26px;height:11px;border:2.5px solid var(--ink);border-radius:6px;background:#3a4a3a}
+#dashPips i.on{background:linear-gradient(#9affa0,var(--green))}
+#umami{display:flex;gap:3px}
+#umami s{position:relative;width:27px;height:12px;border:2.5px solid var(--ink);border-radius:4px;background:#4a3a2a;overflow:hidden;text-decoration:none}
+#umami s i{position:absolute;inset:0 auto 0 0;background:#c88a2a}
+#umami s.full i{background:linear-gradient(#ffe08a,var(--amber))}
+</style>
+<div id="stats" class="ui">
+  <canvas id="portrait" width="168" height="168"></canvas>
+  <div id="bars" class="panel">
+    <div class="name">Bento</div>
+    <div class="bar"><i id="hpFill" style="width:100%"></i><span id="hpTxt">100 / 100</span></div>
+    <div class="row"><b>Dash</b><div id="dashPips"></div></div>
+    <div class="row" hidden><b>Umami</b><div id="umami"><s><i></i></s><s><i></i></s><s><i></i></s><s><i></i></s><s><i></i></s></div></div>
+  </div>
+</div>
+
+<!-- top-center: objective -->
+<style>
+#objective{left:50%;top:14px;transform:translateX(-50%);text-align:center;padding:8px 22px 10px;min-width:330px;max-width:min(560px,46vw)}
+#objTitle{font:400 18px 'Mochiy Pop One',sans-serif;letter-spacing:.3px}
+#objSub{font-size:13px;color:#5a4038;margin-top:2px}
+#waveBar{display:none;height:12px;margin-top:7px;border:2.5px solid var(--ink);border-radius:8px;background:#3a2a20;overflow:hidden}
+#waveFill{height:100%;width:0;background:repeating-linear-gradient(90deg,var(--amber) 0 calc(33.33% - 3px),var(--ink) calc(33.33% - 3px) 33.33%)}
+</style>
+<div id="objective" class="ui panel"><div id="objTitle">Explore the forest</div><div id="objSub"></div><div id="waveBar"><div id="waveFill"></div></div></div>
+
+<!-- top-right: map -->
+<style>
+#mapWrap{right:16px;top:14px;padding:6px;border-radius:16px;transition:opacity .4s}
+#map{display:block;width:200px;height:200px;border-radius:9px;border:2px solid var(--ink)}
+#mapWrap.big{right:50%;top:50%;transform:translate(50%,-50%);z-index:5}
+#mapWrap.big #map{width:min(520px,80vmin);height:min(520px,80vmin)}
+#mapWrap .hint{font-size:11px;text-align:center;margin-top:3px;color:#5a4038}
+#fps{position:fixed;right:16px;top:244px;font-size:11px;color:#8fa0a8;opacity:.6}
+</style>
+<div id="mapWrap" class="ui panel"><canvas id="map" width="200" height="200"></canvas><div class="hint" data-gt="{map} big map"></div></div>
+<div id="fps" class="ui"></div>
+
+<!-- bottom-left: active bento buddy (one-button skill) -->
+<style>
+#pack{left:16px;bottom:14px;padding:8px 10px 10px;width:300px}
+#pack h3{margin:0 0 6px;font:400 15px 'Mochiy Pop One',sans-serif;display:flex;align-items:center;gap:8px}
+#pack .cmbw{margin-left:auto;display:flex;align-items:center;gap:6px;font:600 11px Fredoka;color:#c0507a}
+#combo{display:flex;gap:3px}#combo i{width:11px;height:11px;border:2px solid var(--ink);border-radius:50%;background:#e8d8b8}#combo i.on{background:var(--pink)}#combo i:last-child.on{background:var(--amber)}
+#slots.active{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;border:2.5px solid var(--ink);border-radius:12px;background:#fff8ea;padding:6px 8px;overflow:hidden;transition:transform .15s}
+#slots .ico{width:58px;height:58px;display:grid;place-items:center}
+#slots .info{display:grid;line-height:1.15}#slots .info b{font-size:16px}
+#slots .skn{font-size:11.5px;color:#a0506a}
+#slots .key{z-index:2}
+#slots .cd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(30,20,40,.5);pointer-events:none}
+#slots .cdt{position:absolute;right:10px;bottom:30px;font:400 20px 'Mochiy Pop One';color:#fff;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill}
+#slots.ready{box-shadow:0 0 0 3px var(--amber),0 0 16px var(--amber)}
+#slots.poor .ico{filter:saturate(.4) brightness(.85)}
+#slots.fire{transform:scale(1.05)}
+#slots .mini{grid-column:1/4;display:flex;gap:3px;margin-top:2px}
+#slots .mini i{width:26px;height:26px;border:2px solid var(--ink);border-radius:7px;background:#efe2c6;display:grid;place-items:center;opacity:.75}
+#slots .mini i.on{opacity:1;outline:2.5px solid var(--pink);background:#fff}
+#slots .mini i.cool{filter:grayscale(.8) brightness(.8)}
+#slots .mini i.stolen,#slots.stolen .ico{filter:grayscale(1) brightness(.5)}#slots.stolen{box-shadow:0 0 0 3px #ffd040}
+#slots .pickhint{grid-column:1/4;font-size:11px;color:#6a5048}
+#slots.locked .ico{background:repeating-linear-gradient(45deg,#e8d8b8 0 8px,#efe2c6 8px 16px);border-radius:10px}
+.pw{display:inline-block;font:700 11px/1.45 Fredoka,sans-serif;color:#fff;padding:0 8px;border-radius:7px;border:2px solid var(--ink);width:max-content;-webkit-text-stroke:2.5px var(--ink);paint-order:stroke fill}
+#slots.guest{box-shadow:0 0 0 3px #b080ff,0 0 14px #b080ff}#slots .act{font:700 9px/1.4 Fredoka,sans-serif;font-style:normal;background:#9a5aff;color:#fff;border-radius:5px;padding:0 5px;vertical-align:2px}
+.rar{display:inline-block;font:700 10px/1.4 Fredoka,sans-serif;letter-spacing:.5px;text-transform:uppercase;color:#fff;padding:0 7px;border-radius:7px;border:2px solid var(--ink);width:max-content}
+.rar.r-common{background:#7a9a6a}.rar.r-rare{background:#3a86e0}.rar.r-epic{background:#a050e0}.rar.r-legendary{background:linear-gradient(90deg,#e0a018,#ffd860,#e0a018);color:var(--ink)}
+#slots.r-rare{border-color:#2a66c0}#slots.r-epic{border-color:#8030c0}#slots.r-legendary{border-color:#c08010;background:linear-gradient(#fffaf0,#fff0c8)}
+.mini i.r-common{border-color:#5a7a4a!important}.mini i.r-rare{border-color:#2a66c0!important}.mini i.r-epic{border-color:#8030c0!important}.mini i.r-legendary{border-color:#d09010!important}
+.bslot.r-rare{border-color:#2a66c0}.bslot.r-epic{border-color:#8030c0}.bslot.r-legendary{border-color:#d09010;background:#fff6dc}
+.bslot .act{font-style:normal;font:700 9px Fredoka;background:var(--pink);color:#fff;border-radius:5px;padding:0 4px;vertical-align:2px}
+#buddyCard.r-legendary{background:linear-gradient(#fffaf0,#ffefc0);box-shadow:0 0 0 4px #ffd860,0 4px 0 rgba(0,0,0,.45)}
+#buddyCard.r-epic{box-shadow:0 0 0 4px #c080ff,0 4px 0 rgba(0,0,0,.45)}#buddyCard.r-rare{box-shadow:0 0 0 4px #6ab0ff,0 4px 0 rgba(0,0,0,.45)}
+#inv .rar{display:block;margin:2px auto 0}
+.ftxt.immune{font-size:13px;color:#b8b0d0;-webkit-text-stroke:3px #1a1028}
+#cine.flashonly{opacity:1}#cine.flashonly .bar,#cine.flashonly #cineFade,#cine.flashonly #btnSkip{display:none}
+</style>
+<div id="pack" class="ui panel"><h3>Active Buddy Power</h3><div id="slots"></div></div>
+
+<!-- bottom-right: combo + controls -->
+<style>
+#ctrl{right:16px;bottom:14px;padding:9px 12px;font-size:12px;line-height:1.75;width:236px}
+#ctrl .cmb{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-weight:700}
+#combo{display:flex;gap:4px}
+#combo i{width:14px;height:14px;border:2.5px solid var(--ink);border-radius:50%;background:#e8d8b8;transition:background .1s}
+#combo i.on{background:var(--pink)}#combo i:last-child.on{background:var(--amber)}
+#moveName{font-style:normal;color:#c0507a;font-size:11.5px;white-space:nowrap}
+#ctrl kbd{font-size:11px;padding:0 4px;border-bottom-width:3px}
+</style>
+<!-- controls legend lives in the pause menu (Controls) -->
+
+<!-- prompts, banners, creature bar, backpack view -->
+<style>
+#prompt{left:50%;bottom:150px;transform:translate(-50%,10px);padding:8px 16px;font-size:15px;opacity:0;transition:.2s}
+#prompt.on{opacity:1;transform:translate(-50%,0)}
+#signCard{left:50%;bottom:196px;transform:translate(-50%,12px);width:min(460px,86vw);padding:12px 18px 14px;opacity:0;transition:.22s;pointer-events:none;background:#f3e2bf;border:3px solid #6a4528;border-radius:14px;color:#3a2414;box-shadow:0 6px 0 #4a2e18}
+#signCard.on{opacity:1;transform:translate(-50%,0)}
+#signCard h4{margin:0 0 4px;font-size:17px;color:#8a3a1c;letter-spacing:.02em}
+#signCard h4::before{content:'🪧 '}
+#signCard p{margin:0;font-size:15px;line-height:1.4}
+body.cs #signCard,body.invmode #signCard{opacity:0!important}
+#holdRing{display:none;left:50%;bottom:196px;transform:translateX(-50%);width:200px;height:10px;border:2.5px solid var(--ink);border-radius:6px;background:#3a2a20;opacity:1}
+#holdRing::after{content:'';display:block;height:100%;width:var(--p,0%);background:linear-gradient(#ffd080,#ff9a3a)}
+#banner{left:50%;top:26%;transform:translate(-50%,-50%) scale(.8);text-align:center;opacity:0;transition:.35s cubic-bezier(.3,1.6,.5,1)}
+#banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#banner b{display:block;font:400 clamp(30px,4.4vw,50px)/1.05 'Mochiy Pop One',sans-serif;color:#ffe9c8;-webkit-text-stroke:7px var(--ink);paint-order:stroke fill;text-shadow:0 5px 0 var(--ink)}
+#banner span{display:inline-block;margin-top:10px;font-size:16px;color:var(--ink);background:var(--paper);border:3px solid var(--ink);border-radius:12px;padding:5px 14px}
+#toast{left:50%;top:118px;transform:translateX(-50%);padding:6px 14px;font-size:14px;opacity:0;transition:.3s;background:#2a1a1c;color:#ffe9c8;border-radius:10px;border:2px solid #ffe9c8}
+#toast.on{opacity:1}
+#cbar{display:none;left:0;top:0;width:110px;text-align:center;opacity:1}
+#cbar #cname{font:700 13px Fredoka;color:#fff;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill}
+#cbar .bar{height:12px}
+#cbar .bar i{background:linear-gradient(#a6ff9a,#4ac05a)}
+#cbar.low .bar i{background:linear-gradient(#ffb09a,#e8484a)}
+#packView{right:16px;top:50%;transform:translate(20px,-50%);width:330px;padding:12px 14px;opacity:0;transition:.3s}
+body.playing #packView{opacity:0}
+body.playing #packView.on{opacity:1;transform:translate(0,-50%)}
+#packView h3{margin:0 0 2px;font:400 17px 'Mochiy Pop One'}
+#packView p{margin:0 0 8px;font-size:12px;color:#6a5048}
+#packView ul{list-style:none;margin:0;padding:0}#packView li+li{margin-top:9px}
+#packView li{display:flex;gap:8px;font-size:11.5px;line-height:1.3;font-weight:500}
+#packView li canvas{flex:none;width:44px;height:44px;border-radius:8px;background:#fff8ea;border:2px solid var(--ink)}
+body.packmode #mapWrap,body.packmode #ctrl,body.packmode #fps{opacity:0}
+#packView li span{color:#c0507a;font-weight:700}#packView li em{color:#6a5048}
+#packView li.empty{color:#6a5048}
+</style>
+<style>
+#hits{right:28px;top:46%;text-align:right;opacity:0;transform:translateX(30px);transition:opacity .2s,transform .2s}
+body.playing #hits{opacity:0}
+body.playing #hits.on{opacity:1;transform:none}
+#hits b{display:block;font:400 54px/1 'Mochiy Pop One',sans-serif;color:#fff;-webkit-text-stroke:7px var(--ink);paint-order:stroke fill;text-shadow:0 5px 0 var(--ink)}
+#hits span{font:700 18px Fredoka;color:#ffe9c8;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill;letter-spacing:2px}
+#hits .tb{width:120px;height:7px;margin:4px 0 0 auto;border:2px solid var(--ink);border-radius:5px;background:#3a2a20;overflow:hidden}
+#hits .tb i{display:block;height:100%;background:var(--pink)}
+#hits.hot b{color:var(--amber)}
+#hits.bump b{animation:hb .18s}
+@keyframes hb{0%{transform:scale(1.35)}100%{transform:scale(1)}}
+</style>
+<div id="hits" class="ui"><b id="hitsN">0</b><span>HITS</span><div class="tb"><i id="hitsBar"></i></div></div>
+<div id="prompt" class="ui panel"></div>
+<div id="signCard" class="ui"><h4></h4><p></p></div>
+<div id="holdRing" class="ui"></div>
+<div id="banner" class="ui"></div>
+<div id="toast" class="ui"></div>
+<div id="cbar" class="ui"><div id="cname"></div><div class="bar"><i id="cfill" style="width:100%"></i></div></div>
+<div id="packView" class="ui panel"><h3>Inside the bento box</h3><p data-gt="{zoom} out to return · {pack} toggles this view"></p><ul></ul></div>
+
+<!-- glyphs, bubbles, cues, tips, cinematic -->
+<style>
+kbd{vertical-align:1px}
+.pb{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font:700 12px/1 Fredoka,sans-serif;font-style:normal;color:#fff;background:#2a2a30;border:2px solid var(--ink);vertical-align:-5px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
+.pb.pA{background:#5bb042}.pb.pB{background:#e0403a}.pb.pX{background:#3a7ae0}.pb.pY{background:#f0b820;color:var(--ink)}.pb.ps{background:#4a4a56;font-size:10px}
+.pp{display:inline-block;padding:2px 7px;border-radius:8px;font:700 11px/1.2 Fredoka,sans-serif;font-style:normal;color:#fff;background:#2a2a30;border:2px solid var(--ink);vertical-align:1px}
+.pd{display:inline-block;width:22px;height:22px;vertical-align:-6px}.pd svg{width:100%;height:100%}
+.slot .key .pb,.slot .key .pp,.slot .key .pd{transform:scale(.85)}
+.slot .key{background:none;padding:0}.slot .key kbd{font-size:11px;padding:0 5px}
+.bubble{position:fixed;left:0;top:0;z-index:12;pointer-events:none;max-width:min(380px,70vw);padding:10px 16px 11px;background:#fff;border:3.5px solid var(--ink);border-radius:20px;font:600 18px/1.3 Fredoka,sans-serif;color:var(--ink);box-shadow:0 5px 0 rgba(0,0,0,.35);opacity:0;transition:opacity .15s;margin-top:-18px}
+.bubble.on{opacity:1}
+.bubble .bcont{display:none;pointer-events:auto;margin:8px 0 0 auto;font-size:13px;padding:4px 12px;min-height:34px}
+.bubble.waitable.done .bcont{display:block}
+.bubble:not(.waitable){transition:opacity .5s}
+.bubble .txt{display:block}
+.bubble::after{content:'';position:absolute;left:50%;bottom:-17px;margin-left:-12px;border:12px solid transparent;border-top:16px solid var(--ink);border-bottom:0}
+.bubble::before{content:'';position:absolute;left:50%;bottom:-11px;margin-left:-8px;border:8px solid transparent;border-top:12px solid #fff;border-bottom:0;z-index:1}
+.bubble .who{position:absolute;left:12px;top:-13px;background:var(--pink);color:#fff;font:700 12px Fredoka;padding:1px 9px;border-radius:8px;border:2.5px solid var(--ink)}
+.bubble.sleep{font-style:italic;color:#5a5a7a;background:#eef0ff}
+.bubble.shout{font:400 34px/1.1 'Mochiy Pop One',sans-serif;color:#e0304a;border-radius:8px;transform-origin:50% 100%;animation:shake .35s}
+.bubble.hero{background:linear-gradient(#fff,#ffe6f0);font-size:20px}
+@keyframes shake{0%,100%{rotate:0deg}25%{rotate:-4deg}75%{rotate:4deg}}
+#cue{left:0;top:0;padding:5px 11px;font:700 15px Fredoka;color:#fff;background:rgba(30,18,28,.85);border:2.5px solid #fff;border-radius:12px;white-space:nowrap;opacity:0;transition:opacity .12s;z-index:4}
+body.playing #cue{opacity:0}body.playing #cue.on{opacity:1}
+#cue.pop{animation:cuepop .25s}
+@keyframes cuepop{0%{scale:.5}70%{scale:1.15}100%{scale:1}}
+#tips{left:50%;bottom:132px;transform:translate(-50%,16px);width:min(520px,90vw);padding:12px 16px 12px;opacity:0;transition:.3s;pointer-events:none;z-index:6}
+body.playing #tips{opacity:0}body.playing #tips.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#tips h4{margin:0 0 3px;font:400 17px 'Mochiy Pop One',sans-serif}
+#tips p{margin:0;font-size:14px;font-weight:500;line-height:1.55}
+#tips .row2{display:flex;align-items:center;gap:8px;margin-top:8px}
+#tips .dots{display:flex;gap:5px;flex:1}#tips .dots i{width:9px;height:9px;border-radius:50%;background:#e0cfb0;border:2px solid var(--ink)}#tips .dots i.on{background:var(--pink)}
+#tips button{font-size:13px;padding:5px 12px;min-height:36px}
+#cine{position:fixed;inset:0;z-index:11;pointer-events:none;opacity:0;transition:opacity .3s}
+#cine.on{opacity:1;pointer-events:auto}
+#cine .bar{position:absolute;left:0;right:0;height:9vh;background:#000}#cine .bar.t{top:0}#cine .bar.b{bottom:0}
+#cineFade{position:absolute;inset:0;background:#000;opacity:1}
+#cineFlash{position:absolute;inset:0;background:radial-gradient(circle,#fff,#ffb8d0 55%,transparent);opacity:0}
+#cineFlash.go{animation:cflash .7s}
+@keyframes cflash{0%{opacity:1}100%{opacity:0}}
+#btnSkip{position:absolute;right:20px;bottom:calc(9vh + 14px);font-size:14px;padding:7px 14px;min-height:40px;background:rgba(251,239,216,.92)}
+#speed{position:fixed;inset:-20%;z-index:10;pointer-events:none;opacity:0;transition:opacity .2s;
+  background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,.55) 0 1.2deg,transparent 1.2deg 7deg);
+  -webkit-mask:radial-gradient(circle at 50% 52%,transparent 22%,#000 60%);mask:radial-gradient(circle at 50% 52%,transparent 22%,#000 60%)}
+#speed.on{opacity:1;animation:spin 3s linear infinite}
+@keyframes spin{to{transform:rotate(7deg)}}
+</style>
+<div id="cue" class="ui"></div>
+<div id="speed"></div>
+<div id="cine"><div id="cineFlash"></div><div class="bar t"></div><div class="bar b"></div><div id="cineFade"></div><button id="btnSkip" class="hskip" data-gt="Hold {skip} to skip"></button></div>
+<div id="say" class="bubble"><span class="who">Bento</span><span class="txt"></span><button class="bcont">Continue</button></div>
+
+<style>
+#csBars::before,#csBars::after{content:'';position:fixed;left:0;right:0;height:0;background:#000;z-index:9;transition:height .4s}
+body.cs #banner,body.cs #toast,body.cs #cue,body.cs #prompt,body.invmode #banner,body.invmode #toast,body.invmode #tips{opacity:0!important}
+body.stealcam #stats,body.stealcam #pack,body.stealcam #ctrl,body.stealcam #mapWrap,body.stealcam #objective,body.stealcam #fps{opacity:0!important}
+#csSkip{position:fixed;right:20px;bottom:calc(8vh + 14px);z-index:13;font-size:14px;padding:6px 14px;min-height:40px;background:rgba(251,239,216,.92);opacity:0;pointer-events:none;transition:opacity .3s}
+#csSkip.on{opacity:1;pointer-events:auto}
+.hskip{overflow:hidden}.hskip::after{content:"";position:absolute;left:0;bottom:0;height:5px;width:var(--p,0%);background:var(--pink)}
+.hskip.holding{transform:scale(1.06)}
+#csBars::before{top:0}#csBars::after{bottom:0}
+#csBars.on::before,#csBars.on::after{height:8vh}
+#buddyCard{position:fixed;right:max(4vw,16px);top:50%;transform:translate(30px,-50%) scale(.9);width:min(330px,86vw);padding:16px 18px 14px;z-index:12;opacity:0;pointer-events:none;transition:.35s cubic-bezier(.3,1.5,.5,1);text-align:center}
+#buddyCard.on{opacity:1;transform:translate(0,-50%) scale(1);pointer-events:auto}
+#buddyCard .tag{display:inline-block;font:700 12px Fredoka;letter-spacing:1px;color:#fff;background:var(--pink);border:2.5px solid var(--ink);border-radius:9px;padding:1px 10px;margin-top:-30px;position:relative;top:-6px}
+#buddyCard .ic{display:grid;place-items:center;height:100px}
+#buddyCard h3{margin:2px 0 0;font:400 28px 'Mochiy Pop One',sans-serif}
+#buddyCard .kind{font-size:14px;color:#6a5048;margin-bottom:8px}
+#buddyCard .sk,#buddyCard .pv{text-align:left;font-size:13.5px;font-weight:500;line-height:1.45;background:#fff8ea;border:2px solid var(--ink);border-radius:10px;padding:7px 10px;margin-top:7px}
+#buddyCard .sk b{color:#c0507a}#buddyCard .cost{font-size:11px;font-weight:700;color:#a8701a}
+#buddyCard .cont{margin-top:12px;width:100%}
+.ftxt.ember{font-size:13px;color:#ffb060;-webkit-text-stroke:3px var(--ink)}
+#buddyCard .note{font-size:12.5px;margin-top:8px;color:#a8402a;font-weight:600}#buddyCard .note:empty{display:none}
+.ftxt.squish{color:#ff8ab4;font-size:30px;font-family:'Mochiy Pop One',sans-serif}
+</style>
+<div id="csBars"></div>
+<button id="csSkip" class="hskip" data-gt="Hold {skip} to skip"></button>
+<div id="buddyCard" class="panel"><span class="tag">BUDDY POWER UNLOCKED!</span><div class="ic"></div><h3></h3><div class="kind"></div><div class="sk"></div><div class="pv"></div><div class="note"></div><button class="go cont">Continue</button></div>
+
+<style>
+#inv{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;transition:opacity .25s}
+#inv.on{opacity:1}
+#invDock{position:absolute;left:50%;bottom:calc(5vh + 34px);transform:translateX(-50%);display:flex;gap:14px;align-items:flex-end;pointer-events:none}
+#invDock>.panel{width:min(300px,44vw);pointer-events:auto}
+#invR{padding:8px 12px 10px}#invR h5{margin:0 0 6px}
+body.invmode .ui{opacity:0!important;pointer-events:none!important}
+#invL{left:max(2vw,12px);width:min(300px,30vw)}
+
+#invTitle{position:absolute;left:50%;bottom:calc(5vh - 14px);transform:translateX(-50%);font:400 22px 'Mochiy Pop One',sans-serif;color:#ffe9c8;-webkit-text-stroke:5px var(--ink);paint-order:stroke fill;white-space:nowrap}
+#invTitle small{font:600 13px Fredoka;-webkit-text-stroke:3px var(--ink)}
+#inv h5{margin:0 0 8px;font:400 15px 'Mochiy Pop One',sans-serif}
+#invBox{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bslot{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;column-gap:6px;text-align:left;padding:5px 7px;min-height:58px;font-size:12px;box-shadow:0 3px 0 var(--ink)}
+.bslot>.pb,.bslot>.pp,.bslot>.pd,.bslot>kbd{position:absolute;margin:-30px 0 0 -10px;transform:scale(.8)}
+.bslot{position:relative}
+.bslot span{grid-row:1/3}.bslot b{font-size:13px}.bslot em{font-style:normal;font-size:10.5px;color:#a0506a}
+.bslot .empty{grid-column:1/3;color:#a89878}
+.bslot.sel{background:#ffe6f0;outline:3px solid var(--pink)}
+#invSel{margin-top:10px}
+#inv .ic{display:grid;place-items:center}
+#inv h4{margin:2px 0 0;font:400 20px 'Mochiy Pop One',sans-serif;text-align:center}
+#inv .kind{font-size:12.5px;color:#6a5048;text-align:center;margin-bottom:4px}
+#inv .sk,#inv .pv{font-size:12.5px;font-weight:500;line-height:1.4;background:#fff8ea;border:2px solid var(--ink);border-radius:9px;padding:6px 9px;margin-top:6px}
+#inv .sk b{color:#c0507a}#inv .cost{font-size:10.5px;font-weight:700;color:#a8701a}
+#inv .hint{font-size:13px;color:#6a5048;margin:6px 0}
+.stack{position:relative;margin:4px 0 14px}
+.hcard{position:absolute;inset:0;padding:8px 10px;transition:transform .25s}
+.hcard.front{position:relative;inset:auto}
+.hcard .top{display:flex;gap:9px;align-items:center}.hcard .top .ic{flex:none;width:44px;height:44px;border:2px solid var(--ink);border-radius:9px;background:#fff8ea}
+.hcard h4{text-align:left!important;font-size:17px!important;margin:0 0 3px!important}
+.hcard .sk{margin-top:6px}
+.hcard.back{transform:translate(calc(var(--d) * 6px),calc(var(--d) * 5px)) rotate(calc(var(--d) * 1.5deg));filter:brightness(.9)}
+.hcard.front{z-index:5;box-shadow:0 6px 0 rgba(0,0,0,.4)}
+#inv .nav{white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0 0;font-weight:700;font-size:13px}
+#inv .nav button{min-height:32px;padding:2px 10px;font-size:18px}
+#inv .nav #hSwap{font-size:14px;padding:2px 12px;margin-left:auto}
+#invClose{position:absolute;right:max(2vw,12px);bottom:10vh;pointer-events:auto}
+/* controller focus ring for menus */
+button.pfocus{outline:4px solid #ffd060!important;outline-offset:3px;box-shadow:0 0 0 7px rgba(42,26,28,.85),0 0 22px 6px rgba(255,208,96,.7)!important;transform:translateY(-2px) scale(1.04)}
+
+#invCard{position:relative;padding:10px 12px 11px;transition:opacity .15s}
+
+
+#invCard .top{display:flex;gap:9px;align-items:center}
+#invCard .top .ic{flex:none;width:44px;height:44px;border:2px solid var(--ink);border-radius:9px;background:#fff8ea}
+#invCard h4{margin:0 0 3px;font:400 18px 'Mochiy Pop One',sans-serif;text-align:left}
+#invCard .act{font:700 9px/1.4 Fredoka,sans-serif;font-style:normal;background:var(--pink);color:#fff;border-radius:5px;padding:0 5px;vertical-align:3px}
+#invCard .sk,#invCard .pv{font-size:12.5px;font-weight:500;line-height:1.4;background:#fff8ea;border:2px solid var(--ink);border-radius:9px;padding:6px 9px;margin-top:7px}
+#invCard .sk b{color:#c0507a}#invCard .cost{font-size:11px;font-weight:700;color:#a8701a}#invCard .warn{color:#c0302a;font-weight:700}
+#invCard.empty .sk{margin:0}
+</style>
+<div id="inv"><div id="invTitle"></div>
+  <div id="invDock"><div id="invCard" class="panel"></div>
+  <div id="invR" class="panel"><h5>Spare cards</h5><div id="invHand"></div></div></div>
+  <button id="invClose">Close</button>
+</div>
+
+<!-- screens -->
+<style>
+.screen{position:fixed;inset:0;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .5s;z-index:10}
+.screen.on{opacity:1;pointer-events:auto}
+.card{padding:26px 30px 24px;text-align:center;max-width:min(560px,92vw)}
+.logo{font:400 clamp(64px,11vw,128px)/.95 'Mochiy Pop One',sans-serif;color:#ffb8cc;-webkit-text-stroke:10px var(--ink);paint-order:stroke fill;text-shadow:0 8px 0 var(--ink);letter-spacing:2px}
+.logo{text-align:center}.logo span{display:block;font-size:.62em;color:var(--amber);margin-top:6px}
+#title .btns{margin-top:28px}
+#title .dbg{font-size:12px;padding:4px 12px;min-height:30px;opacity:.7;margin-top:6px}#title .btns button.go{font-size:24px;padding:12px 46px}
+#title{background:linear-gradient(transparent 40%,rgba(8,12,16,.75))}
+#title .wrap{display:grid;gap:18px;justify-items:center;margin-top:-4vh}
+.btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+button{font:700 16px Fredoka,sans-serif;color:var(--ink);background:var(--paper);border:3px solid var(--ink);border-radius:12px;padding:10px 20px;min-height:44px;cursor:pointer;box-shadow:0 4px 0 var(--ink);transition:transform .08s}
+button:hover{background:#fff}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+button.go{background:linear-gradient(#ff9ab8,#ff6a9a);color:#fff;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;font-size:20px;padding:10px 34px}
+#pause,#end{background:rgba(8,12,16,.6)}
+#endStats{display:flex;gap:12px;justify-content:center;margin:14px 0 6px}
+#endStats div{border:2.5px solid var(--ink);border-radius:10px;padding:6px 12px;background:#fff8ea}
+#endStats b{display:block;font:400 22px 'Mochiy Pop One'}#endStats span{font-size:12px;color:#6a5048}
+#endIcons{display:flex;gap:4px;justify-content:center;min-height:52px}
+#endTitle,.ptitle{font:400 34px 'Mochiy Pop One';margin:0}
+#loading{background:var(--night);color:#ffe9c8;z-index:20}
+#loading p{font:400 20px 'Mochiy Pop One'}
+.help{columns:2;column-gap:22px;text-align:left;font-size:13px;line-height:1.9;margin-top:10px}
+@media (max-width:900px){#objective{min-width:0;max-width:52vw;top:110px}#map{width:130px;height:130px}.slot{width:58px;height:84px}.slot .sk{display:none}.slot .ico canvas{width:44px;height:44px}}
+</style>
+<div id="title" class="screen">
+  <div class="wrap">
+    <div class="logo">Bento’s<span>Box</span></div>
+    <div class="btns"><button class="go" id="btnStart">Play <span data-g="confirm"></span></button></div>
+    <button id="btnDebug" class="dbg">Debug Room</button>
+  </div>
+</div>
+<div id="pause" class="screen"><div class="card panel">
+  <div class="ptitle">Paused</div>
+  <div id="ctrlPanel" class="help" hidden>
+    <div data-gt="{move} move"></div><div data-gt="{camera} turn camera · {zoom} zoom"></div>
+    <div data-gt="{jump} jump · again with Mochi: double jump"></div><div data-gt="{dash} dodge (i-frames)"></div>
+    <div data-gt="{attack} 5-hit combo"></div><div data-gt="{parry} parry · hold to guard"></div>
+    <div data-gt="parry then {attack} counter"></div><div data-gt="{dash} then {attack} dash strike"></div>
+    <div data-gt="{interact} free a rescued buddy"></div>
+    <div data-gt="{ability} use active buddy’s power"></div><div data-gt="{skills} swap active buddy"></div>
+    <div data-gt="{pick} backpack · {confirm} select · {swap} swap card · {back} back"></div><div data-gt="{jump} read a sign"></div><div data-gt="{map} map · {pause} menu"></div>
+  </div>
+  <div class="btns"><button class="go" id="btnResume">Resume</button><button id="btnControls">Controls</button><button id="btnMute">Sound: on</button><button id="btnQuality">Quality: high</button><button id="btnRestart">Restart</button><button id="btnMenu">Exit to Main Menu</button></div>
+</div></div>
+<div id="end" class="screen"><div class="card panel">
+  <div id="endTitle">…</div><p id="endSub"></p><div id="endIcons"></div><div id="endStats"></div>
+  <div class="btns"><button class="go" id="btnAgain">Try again</button></div>
+</div></div>
+<div id="loading" class="screen on"><p id="loadTxt">Growing the forest…</p></div>
+<script>/* if a file fails to load or crashes on boot, say so instead of spinning forever */
+(function(){function say(m){var t=document.getElementById('loadTxt');if(t)t.innerHTML='Something went wrong while loading:<br><small style="font-size:14px">'+m+'</small>';}
+window.addEventListener('error',function(e){var src=e.target&&e.target.src;say(src?('Could not load '+src+' — check that the js/ folder was uploaded'):(e.message||'unknown error'));},true);
+window.addEventListener('load',function(){setTimeout(function(){if(!window.B||!window.B.debug)say('The game scripts did not start. Make sure index.html sits next to a js/ folder with all 14 .js files, and that cdn.jsdelivr.net is reachable.');},4000);});})();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/art.js"></script>
+<script src="js/progression.js"></script>
+<script src="js/world.js"></script>
+<script src="js/bento.js"></script>
+<script src="js/squish.js"></script>
+<script src="js/shades.js"></script>
+<script src="js/puzzles.js"></script>
+<script src="js/courses_a.js"></script>
+<script src="js/courses_b.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/intro.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
